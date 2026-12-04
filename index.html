@@ -1,1 +1,495 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Vigilance Task</title>
+<script>
+/* Load the Excel library from a primary CDN, then a fallback CDN. */
+window.xlsxLibraryReady = new Promise((resolve) => {
+  if (window.XLSX) return resolve(true);
+  const sources = [
+    "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
+    "https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"
+  ];
+  const load = (index) => {
+    if (window.XLSX) return resolve(true);
+    if (index >= sources.length) return resolve(false);
+    const script = document.createElement("script");
+    script.src = sources[index];
+    script.onload = () => resolve(!!window.XLSX);
+    script.onerror = () => load(index + 1);
+    document.head.appendChild(script);
+  };
+  load(0);
+});
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; min-height:100%; font-family:Arial,Helvetica,sans-serif; background:#f2f4f7; color:#202124; }
+  body { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .panel { width:min(760px,100%); background:#fff; border-radius:14px; padding:28px; box-shadow:0 5px 24px #00000012; text-align:center; }
+  .screen { display:none; } .screen.active { display:block; }
+  h1 { margin:0 0 18px; font-size:28px; } h2 { margin-top:0; }
+  p { line-height:1.55; }
+  .instructions { max-width:600px; margin:0 auto 20px; text-align:left; }
+  label { display:block; font-weight:bold; margin:20px 0 8px; }
+  input { width:180px; padding:12px; font-size:20px; text-align:center; border:1px solid #9aa0a6; border-radius:7px; }
+  button { padding:13px 22px; margin:10px 5px 0; border:0; border-radius:7px; background:#174ea6; color:white; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .error { color:#b3261e; min-height:22px; }
+  .small { color:#5f6368; font-size:13px; }
+  .task-top { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; color:#5f6368; font-size:14px; }
+  #responseArea { margin:16px auto 0; width:min(460px,100%); height:min(60vh,460px); min-height:300px; display:flex; align-items:center; justify-content:center; border:2px solid #e0e3e7; border-radius:12px; background:#fff; touch-action: manipulation; user-select:none; -webkit-user-select:none; }
+  #responseArea.respondable { cursor:pointer; }
+  svg { width: min(90%,420px); height:auto; overflow:visible; }
+  #feedback { min-height:30px; margin-top:10px; font-weight:bold; font-size:18px; }
+  .keyhint { margin-top:10px; color:#5f6368; font-size:14px; }
+  .summary { margin:20px auto; max-width:520px; text-align:left; background:#f6f7f9; border-radius:9px; padding:16px; }
+  .summary div { padding:5px 0; }
+  @media(max-width:520px) { .panel { padding:20px 14px; } #responseArea { min-height:270px; height:52vh; } }
+</style>
+</head>
+<body>
+<main class="panel">
+  <h1>Vigilance Task</h1>
+
+  <section id="participantScreen" class="screen active">
+    <div class="instructions">
+      <p>This task measures sustained attention. You will watch a clock hand move around a clock face. Occasionally, the hand will make a larger-than-usual jump.</p>
+      <p>Enter your assigned three-digit participant number to continue.</p>
+    </div>
+    <label for="participant">Participant number</label>
+    <input id="participant" type="text" inputmode="numeric" maxlength="3" placeholder="e.g. 007" autocomplete="off">
+    <div id="participantError" class="error" role="alert"></div>
+    <button id="continueBtn">Continue</button>
+  </section>
+
+  <section id="instructionScreen" class="screen">
+    <div class="instructions">
+      <h2>Instructions</h2>
+      <p>A clock will appear and its hand will move in small, regular steps. Your task is to watch carefully.</p>
+      <ul>
+        <li><strong>Ordinary movement:</strong> do not respond.</li>
+        <li><strong>Large jump:</strong> respond immediately by clicking or touching anywhere inside the clock display.</li>
+      </ul>
+      <p>The task lasts <strong>5 minutes</strong>. Try to remain focused throughout. Respond as quickly and accurately as possible, but do not guess.</p>
+      <p class="small">You can use a mouse, trackpad, or touchscreen. Keep the task window active and avoid clicking during ordinary movements.</p>
+    </div>
+    <button id="startBtn">Start task</button>
+  </section>
+
+  <section id="taskScreen" class="screen">
+    <div class="task-top">
+      <span id="elapsed">Elapsed: 0:00</span>
+      <span id="remaining">Remaining: 5:00</span>
+    </div>
+    <div id="responseArea" aria-label="Clock display. Touch or click here only when the hand makes a larger jump.">
+      <svg viewBox="0 0 400 400" role="img" aria-label="Clock">
+        <circle cx="200" cy="200" r="165" fill="white" stroke="#252525" stroke-width="5"/>
+        <g id="ticks"></g>
+        <g id="numbers" fill="#202124" font-family="Arial" font-size="23" text-anchor="middle" dominant-baseline="middle"></g>
+        <line id="hand" x1="200" y1="200" x2="200" y2="55" stroke="#202124" stroke-width="7" stroke-linecap="round"/>
+        <circle cx="200" cy="200" r="9" fill="#202124"/>
+      </svg>
+    </div>
+    <div id="feedback" aria-live="polite"></div>
+    <div class="keyhint">Respond only to the larger jump. Touch or click inside the clock.</div>
+  </section>
+
+  <section id="endScreen" class="screen">
+    <h2>Task complete</h2>
+    <p>Thank you. Your task data are ready to export.</p>
+    <div id="summary" class="summary"></div>
+    <button id="downloadBtn">Download Excel results</button>
+    <div id="downloadMessage" class="small"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const DURATION_MS = 5 * 60 * 1000;
+  const TRIAL_MS = 1000;
+  const NORMAL_STEP_TENTHS = 60; // 6 degrees
+  const EXTRA_SKIP_TENTHS = 120; // additional 12 degrees
+  const TARGET_RANDOM_VALUE = 10; // 1 in 10 opportunities, with no consecutive targets
+
+  const $ = id => document.getElementById(id);
+  const screens = ["participantScreen","instructionScreen","taskScreen","endScreen"];
+  let participantNumber = "";
+  let running = false;
+  let startTime = 0;
+  let trialTimer = null;
+  let clockTimer = null;
+  let handPosition = 0;
+  let previousWasTarget = false;
+  let trialNumber = 0;
+  let currentTrial = null;
+  let responseRecorded = false;
+  let previousMissed = false;
+  let rows = [];
+  let totals = { targets:0, hits:0, misses:0, falseAlarms:0, correctRejections:0 };
+
+  function show(id) {
+    screens.forEach(s => $(s).classList.toggle("active", s === id));
+  }
+
+  function setupClockFace() {
+    const ticks = $("ticks");
+    const numbers = $("numbers");
+
+    for (let i=0; i<60; i++) {
+      const a = (i * 6 - 90) * Math.PI / 180;
+      const major = i % 5 === 0;
+      const r1 = major ? 145 : 153;
+      const r2 = 160;
+
+      const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+      line.setAttribute("x1", 200 + Math.cos(a)*r1);
+      line.setAttribute("y1", 200 + Math.sin(a)*r1);
+      line.setAttribute("x2", 200 + Math.cos(a)*r2);
+      line.setAttribute("y2", 200 + Math.sin(a)*r2);
+      line.setAttribute("stroke", "#333");
+      line.setAttribute("stroke-width", major ? "3" : "1.5");
+      ticks.appendChild(line);
+    }
+
+    for (let n=1; n<=12; n++) {
+      const a = (n * 30 - 90) * Math.PI / 180;
+      const text = document.createElementNS("http://www.w3.org/2000/svg","text");
+      text.setAttribute("x", 200 + Math.cos(a)*123);
+      text.setAttribute("y", 200 + Math.sin(a)*123);
+      text.textContent = n;
+      numbers.appendChild(text);
+    }
+  }
+
+  function setHand(positionTenths) {
+    const degrees = positionTenths / 10;
+    const a = (degrees - 90) * Math.PI / 180;
+    $("hand").setAttribute("x2", 200 + Math.cos(a)*145);
+    $("hand").setAttribute("y2", 200 + Math.sin(a)*145);
+  }
+
+  function randomInt1to10() {
+    return Math.floor(Math.random()*10) + 1;
+  }
+
+  function updateClockLabels() {
+    if (!running) return;
+
+    const elapsed = Math.min(Date.now() - startTime, DURATION_MS);
+    const remain = Math.max(0, DURATION_MS - elapsed);
+
+    const fmt = ms => {
+      const sec = Math.ceil(ms/1000);
+      return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`;
+    };
+
+    $("elapsed").textContent = `Elapsed: ${fmt(elapsed)}`;
+    $("remaining").textContent = `Remaining: ${fmt(remain)}`;
+
+    if (remain <= 0) finishTask();
+  }
+
+  function beginTask() {
+    rows = [];
+    trialNumber = 0;
+    handPosition = 0;
+    previousWasTarget = false;
+    previousMissed = false;
+    totals = { targets:0, hits:0, misses:0, falseAlarms:0, correctRejections:0 };
+
+    running = true;
+    startTime = Date.now();
+    $("feedback").textContent = "";
+    show("taskScreen");
+
+    startNextTrial();
+    clockTimer = setInterval(updateClockLabels, 200);
+  }
+
+  function startNextTrial() {
+    if (!running) return;
+    if (Date.now() - startTime >= DURATION_MS) {
+      finishTask();
+      return;
+    }
+
+    trialNumber++;
+    responseRecorded = false;
+
+    const randomnumber = randomInt1to10();
+    const isTarget = randomnumber === TARGET_RANDOM_VALUE && !previousWasTarget;
+
+    handPosition += NORMAL_STEP_TENTHS;
+
+    if (isTarget) {
+      handPosition += EXTRA_SKIP_TENTHS;
+      previousWasTarget = true;
+    } else {
+      previousWasTarget = false;
+    }
+
+    if (handPosition >= 3600) handPosition = handPosition % 3600;
+
+    currentTrial = {
+      trial_number: trialNumber,
+      randomnumber,
+      is_target: isTarget,
+      hand_position_tenths_degree: handPosition,
+      hand_position_degrees: handPosition/10,
+      onset_time_ms: Date.now() - startTime,
+      missed_detection_feedback_from_previous_trial: previousMissed ? 1 : 0
+    };
+
+    setHand(handPosition);
+
+    $("feedback").textContent = previousMissed ? "Missed target on previous trial" : "";
+    $("feedback").style.color = previousMissed ? "#c5221f" : "#202124";
+    previousMissed = false;
+
+    $("responseArea").classList.add("respondable");
+
+    const thisTrial = currentTrial;
+
+    trialTimer = setTimeout(() => {
+      if (!running || currentTrial !== thisTrial) return;
+
+      if (!responseRecorded) {
+        recordNoResponse();
+      }
+
+      if (running) startNextTrial();
+    }, TRIAL_MS);
+  }
+
+  function recordResponse(event) {
+    if (!running || !currentTrial || responseRecorded) return;
+
+    if (event && event.cancelable) event.preventDefault();
+
+    const rt = Math.max(0, Math.round(Date.now() - startTime - currentTrial.onset_time_ms));
+
+    responseRecorded = true;
+    clearTimeout(trialTimer);
+
+    const isTarget = currentTrial.is_target;
+    const status = isTarget ? "hit" : "false_alarm";
+
+    if (isTarget) {
+      totals.hits++;
+    } else {
+      totals.falseAlarms++;
+    }
+
+    rows.push(makeRow(currentTrial, status, rt));
+
+    $("feedback").textContent = isTarget ? "Detected" : "Incorrect response";
+    $("feedback").style.color = isTarget ? "#188038" : "#c5221f";
+    $("responseArea").classList.remove("respondable");
+
+    const remaining = Math.max(0, TRIAL_MS - rt);
+    trialTimer = setTimeout(() => {
+      if (running) startNextTrial();
+    }, remaining);
+  }
+
+  function recordNoResponse() {
+    if (responseRecorded || !currentTrial) return;
+
+    responseRecorded = true;
+    const isTarget = currentTrial.is_target;
+    const status = isTarget ? "miss" : "correct_rejection";
+
+    if (isTarget) {
+      totals.misses++;
+      previousMissed = true;
+    } else {
+      totals.correctRejections++;
+    }
+
+    rows.push(makeRow(currentTrial, status, ""));
+    $("responseArea").classList.remove("respondable");
+    $("feedback").textContent = "";
+  }
+
+  function makeRow(trial, status, rt) {
+    return {
+      participant_number: participantNumber,
+      trial_number: trial.trial_number,
+      phase: "test",
+      elapsed_time_at_stimulus_onset_ms: trial.onset_time_ms,
+      hand_position_degrees: trial.hand_position_degrees,
+      random_value_1_to_10: trial.randomnumber,
+      target_large_jump: trial.is_target ? 1 : 0,
+      response_status: status,
+      reaction_time_ms: rt,
+      missed_detection_feedback_from_previous_trial: trial.missed_detection_feedback_from_previous_trial
+    };
+  }
+
+  function finishTask() {
+    if (!running) return;
+
+    running = false;
+    clearTimeout(trialTimer);
+    clearInterval(clockTimer);
+
+    $("responseArea").classList.remove("respondable");
+    $("feedback").textContent = "";
+    show("endScreen");
+
+    const totalTargets = totals.hits + totals.misses;
+
+    $("summary").innerHTML = `
+      <div><strong>Participant:</strong> ${participantNumber}</div>
+      <div><strong>Total trials:</strong> ${rows.length}</div>
+      <div><strong>Target large jumps:</strong> ${totalTargets}</div>
+      <div><strong>Correct detections (hits):</strong> ${totals.hits}</div>
+      <div><strong>Missed targets:</strong> ${totals.misses}</div>
+      <div><strong>False alarms (responses on ordinary movements):</strong> ${totals.falseAlarms}</div>
+      <div><strong>Correct withholdings:</strong> ${totals.correctRejections}</div>`;
+  }
+
+  function downloadResults() {
+    const message = $("downloadMessage");
+    message.textContent = "Preparing your results...";
+
+    if (!rows.length) {
+      message.textContent = "No trial data were recorded, so there is nothing to export.";
+      return;
+    }
+
+    const targetTrials = totals.hits + totals.misses;
+    const nonTargetTrials = totals.falseAlarms + totals.correctRejections;
+
+    const meanHitRTs = rows
+      .filter(r => r.response_status === "hit" && r.reaction_time_ms !== "")
+      .map(r => Number(r.reaction_time_ms))
+      .filter(Number.isFinite);
+
+    const meanHitRT = meanHitRTs.length
+      ? Math.round(meanHitRTs.reduce((a, b) => a + b, 0) / meanHitRTs.length)
+      : "";
+
+    const summary = [{
+      participant_number: participantNumber,
+      task_duration_minutes: 5,
+      total_trials: rows.length,
+      target_large_jumps: targetTrials,
+      non_target_trials: nonTargetTrials,
+      hits: totals.hits,
+      missed_targets: totals.misses,
+      false_alarms: totals.falseAlarms,
+      correct_rejections: totals.correctRejections,
+      hit_rate_percent: targetTrials
+        ? Math.round(totals.hits / targetTrials * 10000) / 100 : 0,
+      false_alarm_rate_percent: nonTargetTrials
+        ? Math.round(totals.falseAlarms / nonTargetTrials * 10000) / 100 : 0,
+      mean_hit_reaction_time_ms: meanHitRT
+    }];
+
+    const saveBlob = (blob, filename) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    };
+
+    const csvEscape = value => {
+      const text = value === null || value === undefined ? "" : String(value);
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+
+    const makeCSV = data => {
+      if (!data.length) return "";
+      const headers = Object.keys(data[0]);
+      return [
+        headers.map(csvEscape).join(","),
+        ...data.map(row => headers.map(key => csvEscape(row[key])).join(","))
+      ].join("\r\n");
+    };
+
+    const downloadCSVFallback = () => {
+      const combined =
+        "SUMMARY\r\n" + makeCSV(summary) +
+        "\r\n\r\nTRIAL DATA\r\n" + makeCSV(rows);
+
+      const blob = new Blob(["\uFEFF" + combined], {
+        type: "text/csv;charset=utf-8;"
+      });
+
+      saveBlob(blob, `vigilance_${participantNumber}.csv`);
+
+      message.textContent =
+        "The Excel library could not be reached. Your results were downloaded as CSV, which can be opened in Excel.";
+    };
+
+    const exportWorkbook = () => {
+      try {
+        if (!window.XLSX || !window.XLSX.utils) {
+          downloadCSVFallback();
+          return;
+        }
+
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook, XLSX.utils.json_to_sheet(summary), "Summary"
+        );
+
+        XLSX.utils.book_append_sheet(
+          workbook, XLSX.utils.json_to_sheet(rows), "Trial Data"
+        );
+
+        XLSX.writeFile(workbook, `vigilance_${participantNumber}.xlsx`);
+
+        message.textContent = "Excel workbook downloaded successfully.";
+      } catch (error) {
+        console.error("Excel export failed:", error);
+        downloadCSVFallback();
+      }
+    };
+
+    if (window.xlsxLibraryReady && typeof window.xlsxLibraryReady.then === "function") {
+      window.xlsxLibraryReady.then(exportWorkbook).catch(downloadCSVFallback);
+    } else {
+      exportWorkbook();
+    }
+  }
+
+  $("continueBtn").addEventListener("click", () => {
+    const value = $("participant").value.trim();
+
+    if (!/^\d{3}$/.test(value)) {
+      $("participantError").textContent = "Enter exactly three digits (0–9).";
+      return;
+    }
+
+    participantNumber = value;
+    $("participantError").textContent = "";
+    show("instructionScreen");
+  });
+
+  $("participant").addEventListener("keydown", e => {
+    if (e.key === "Enter") $("continueBtn").click();
+  });
+
+  $("startBtn").addEventListener("click", beginTask);
+  $("responseArea").addEventListener("pointerdown", recordResponse, {passive:false});
+  $("downloadBtn").addEventListener("click", downloadResults);
+
+  setupClockFace();
+})();
+</script>
+</body>
+</html>
+
